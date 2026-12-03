@@ -7,21 +7,29 @@ export class UIManager {
     constructor({
         onCameraMode,
         onToggleRain,
+        onToggleNight,
+        onSyncLiveWeather,
         onToggleVoice,
+        onToggleDrones,
         onReset,
         onDispatchAll,
         onDispatchAction,
         onFocusRobot,
+        onFocusDrone,
         onDispatchStation
     }) {
         this.handlers = {
             onCameraMode,
             onToggleRain,
+            onToggleNight,
+            onSyncLiveWeather,
             onToggleVoice,
+            onToggleDrones,
             onReset,
             onDispatchAll,
             onDispatchAction,
             onFocusRobot,
+            onFocusDrone,
             onDispatchStation
         };
 
@@ -35,9 +43,13 @@ export class UIManager {
             statWaterTotal: document.getElementById('stat-water-total'),
             statTrash: document.getElementById('stat-trash'),
             statTrashTotal: document.getElementById('stat-trash-total'),
+            statRiver: document.getElementById('stat-river'),
+            btnLive: document.getElementById('btn-live'),
+            btnNight: document.getElementById('btn-night'),
             btnRain: document.getElementById('btn-rain'),
             btnVoice: document.getElementById('btn-voice'),
             btnReset: document.getElementById('btn-reset'),
+            btnDrones: document.getElementById('btn-drones'),
             taskLabel: document.getElementById('task-label'),
             fleetList: document.getElementById('fleet-list'),
             housesList: document.getElementById('houses-list'),
@@ -45,7 +57,9 @@ export class UIManager {
             camButtons: {
                 city: document.getElementById('cam-city'),
                 post: document.getElementById('cam-post'),
-                follow: document.getElementById('cam-follow')
+                river: document.getElementById('cam-river'),
+                follow: document.getElementById('cam-follow'),
+                pov: document.getElementById('cam-pov')
             },
             menus: {
                 fleet: document.getElementById('menu-fleet'),
@@ -98,17 +112,20 @@ export class UIManager {
     }
 
     _bindEvents() {
-        // Câmera
         for (const [mode, btn] of Object.entries(this.els.camButtons)) {
             btn?.addEventListener('click', () => this.handlers.onCameraMode?.(mode));
         }
 
-        // Clima, Voz e Reiniciar
+        this.els.btnLive?.addEventListener('click', () => this.handlers.onSyncLiveWeather?.());
+        this.els.btnNight?.addEventListener('click', () => this.handlers.onToggleNight?.());
         this.els.btnRain?.addEventListener('click', () => this.handlers.onToggleRain?.());
         this.els.btnVoice?.addEventListener('click', () => this.handlers.onToggleVoice?.());
         this.els.btnReset?.addEventListener('click', () => this.handlers.onReset?.());
 
-        // Botões da barra inferior (data-attributes em vez de onclick global)
+        document.querySelectorAll('[data-toggle-drones]').forEach(btn => {
+            btn.addEventListener('click', () => this.handlers.onToggleDrones?.());
+        });
+
         document.querySelectorAll('[data-dispatch-all]').forEach(btn => {
             btn.addEventListener('click', () => {
                 this.closeAllMenus();
@@ -135,13 +152,21 @@ export class UIManager {
             btn.addEventListener('click', () => this.closeAllMenus());
         });
 
-        // Event delegation para listas dinâmicas
+        // Event delegation para robôs e drones na lista da frota
         this.els.fleetList?.addEventListener('click', e => {
-            const btn = e.target.closest('[data-robot-index]');
-            if (!btn) return;
-            const idx = Number(btn.getAttribute('data-robot-index'));
-            this.closeAllMenus();
-            this.handlers.onFocusRobot?.(idx);
+            const droneBtn = e.target.closest('[data-drone-index]');
+            if (droneBtn) {
+                const idx = Number(droneBtn.getAttribute('data-drone-index'));
+                this.closeAllMenus();
+                this.handlers.onFocusDrone?.(idx);
+                return;
+            }
+            const botBtn = e.target.closest('[data-robot-index]');
+            if (botBtn) {
+                const idx = Number(botBtn.getAttribute('data-robot-index'));
+                this.closeAllMenus();
+                this.handlers.onFocusRobot?.(idx);
+            }
         });
 
         this.els.housesList?.addEventListener('click', e => {
@@ -152,10 +177,13 @@ export class UIManager {
             this.handlers.onDispatchStation?.(id);
         });
 
-        // Tecla Escape fecha painéis suspensos
         window.addEventListener('keydown', e => {
-            if (e.key === 'Escape' && store.openMenu) {
-                this.closeAllMenus();
+            if (e.key === 'Escape') {
+                if (store.openMenu) {
+                    this.closeAllMenus();
+                } else if (store.cameraMode === 'pov') {
+                    this.handlers.onCameraMode?.('city');
+                }
             }
         });
     }
@@ -163,26 +191,53 @@ export class UIManager {
     syncCameraButtons(mode = store.cameraMode) {
         for (const [m, el] of Object.entries(this.els.camButtons)) {
             if (!el) continue;
-            el.className =
-                m === mode
-                    ? 'btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-sky-500 text-white'
-                    : 'btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200';
+            if (m === 'pov') {
+                el.className =
+                    m === mode
+                        ? 'btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-cyan-500 text-slate-950 shadow'
+                        : 'btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-cyan-500/25 hover:bg-cyan-500/40 border border-cyan-400/40 text-cyan-200';
+            } else {
+                el.className =
+                    m === mode
+                        ? 'btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-sky-500 text-white'
+                        : 'btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200';
+            }
         }
     }
 
     syncRainButton() {
         if (!this.els.btnRain) return;
         this.els.btnRain.className = store.rainActive
-            ? 'btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-sky-500 text-white shadow'
-            : 'btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200';
+            ? 'btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-sky-500 text-white shadow'
+            : 'btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200';
+    }
+
+    syncNightButton() {
+        if (!this.els.btnNight) return;
+        this.els.btnNight.textContent = store.isNight ? '☀️ Dia' : '🌙 Noite';
+        this.els.btnNight.className = store.isNight
+            ? 'btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-indigo-500 text-white shadow'
+            : 'btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200';
+    }
+
+    syncLiveButton(loading = false) {
+        if (!this.els.btnLive) return;
+        if (loading) {
+            this.els.btnLive.textContent = '📡 Sincronizando...';
+            return;
+        }
+        const lw = store.liveWeather;
+        this.els.btnLive.textContent = lw.synced
+            ? `📡 ${lw.temperature}°C • Maré ${lw.tideMeters.toFixed(1)}m`
+            : '📡 Recife Ao Vivo';
     }
 
     syncVoiceButton() {
         if (!this.els.btnVoice) return;
         this.els.btnVoice.textContent = store.voiceEnabled ? '🔊 Voz' : '🔇 Mudo';
         this.els.btnVoice.className = store.voiceEnabled
-            ? 'btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/40 text-emerald-200'
-            : 'btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 text-slate-300';
+            ? 'btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/40 text-emerald-200'
+            : 'btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-white/10 text-slate-300';
     }
 
     toggleMenuPanel(name) {
@@ -216,12 +271,9 @@ export class UIManager {
         if (this.toastTimeout) clearTimeout(this.toastTimeout);
         this.toastTimeout = setTimeout(() => {
             this.els.toastBox.classList.add('opacity-0');
-        }, 3500);
+        }, 3800);
     }
 
-    /**
-     * Construção segura de DOM (textContent em vez de innerHTML — imune a XSS).
-     */
     addChatMessage(sender, text, type = 'bot') {
         if (!this.els.chatLog) return;
         const wrapper = document.createElement('div');
@@ -265,15 +317,18 @@ export class UIManager {
         }
     }
 
-    renderHUD(robots) {
+    renderHUD(robots, drones = []) {
         this.els.statDengue.textContent = String(store.stats.dengueFixed);
         this.els.statDengueTotal.textContent = String(store.stats.dengueTotal);
         this.els.statWater.textContent = String(store.stats.watered);
         this.els.statWaterTotal.textContent = String(store.stats.waterTotal);
         this.els.statTrash.textContent = String(store.stats.trashCollected);
         this.els.statTrashTotal.textContent = String(store.stats.trashTotal);
+        if (this.els.statRiver) {
+            this.els.statRiver.textContent = String(store.stats.riverCleaned);
+        }
 
-        // Lista da Frota (DOM seguro)
+        // Lista da Frota (Robôs Terrestres + Drones LiDAR)
         const fleetFrag = document.createDocumentFragment();
         robots.forEach((r, i) => {
             const btn = document.createElement('button');
@@ -296,7 +351,7 @@ export class UIManager {
                         ? 'bg-emerald-400/30 text-emerald-100'
                         : 'bg-amber-500/25 text-amber-200';
             badge.className = `text-[10px] px-1.5 py-0.5 rounded-full ${badgeClass}`;
-            badge.textContent = r.state === 'parked' ? 'No Posto' : r.hasCargo ? '♻️ Com Carga' : 'Em Ação';
+            badge.textContent = r.state === 'parked' ? 'No Posto' : r.hasCargo ? '♻️ Carga' : 'Em Ação';
 
             topRow.append(nameSpan, badge);
 
@@ -307,9 +362,36 @@ export class UIManager {
             btn.append(topRow, statusDiv);
             fleetFrag.appendChild(btn);
         });
+
+        drones.forEach((d, i) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.setAttribute('data-drone-index', String(i));
+            btn.className = 'text-left p-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/25 transition';
+
+            const topRow = document.createElement('div');
+            topRow.className = 'flex items-center justify-between';
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'font-bold text-xs text-cyan-300';
+            nameSpan.textContent = `🚁 ${d.name}`;
+
+            const badge = document.createElement('span');
+            badge.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-cyan-500/30 text-cyan-100';
+            badge.textContent = d.state === 'parked' ? 'Heliponto' : 'POV LiDAR';
+
+            topRow.append(nameSpan, badge);
+
+            const statusDiv = document.createElement('div');
+            statusDiv.className = 'text-[10px] text-slate-300 mt-1 truncate';
+            statusDiv.textContent = d.statusText;
+
+            btn.append(topRow, statusDiv);
+            fleetFrag.appendChild(btn);
+        });
         this.els.fleetList.replaceChildren(fleetFrag);
 
-        // Lista de Casas (DOM seguro)
+        // Lista de Casas
         const housesFrag = document.createDocumentFragment();
         for (const st of store.stations) {
             const btn = document.createElement('button');
@@ -348,6 +430,7 @@ export class UIManager {
             }
             if (st.needsWater) addTag('bg-sky-500/30 text-sky-200', '💧 Regar');
             if (st.hasTrash) addTag('bg-amber-500/30 text-amber-200', '🛞 Pneu/Garrafas');
+            if (st.lidarMarked) addTag('bg-cyan-500/30 text-cyan-200', '🛰️ LiDAR');
 
             btn.append(topRow, tagsRow);
             housesFrag.appendChild(btn);
@@ -355,10 +438,9 @@ export class UIManager {
         this.els.housesList.replaceChildren(housesFrag);
     }
 
-    /**
-     * Atualiza posição dos balões 3D usando `translate3d` (compositor GPU, sem layout thrashing).
-     */
     updateBubbles(dt, camera, robots, stationVisuals) {
+        const hideForPov = store.cameraMode === 'pov';
+
         for (const st of store.stations) {
             const rb = this.residentBubbles.get(st.id);
             const vis = stationVisuals[st.id];
@@ -366,6 +448,13 @@ export class UIManager {
 
             if (rb.timer > 0) {
                 rb.timer -= dt;
+                if (hideForPov) {
+                    if (rb.visible) {
+                        rb.el.classList.add('hidden');
+                        rb.visible = false;
+                    }
+                    continue;
+                }
                 projectToScreen(vis.residentWorldPos, 1.95, camera, _screenPt);
                 if (_screenPt.visible) {
                     if (!rb.visible) {
@@ -391,7 +480,7 @@ export class UIManager {
             const bb = this.robotBubbles.get(bot.id);
             if (!bb) continue;
 
-            if (bot.bubbleText && bot.state !== 'parked') {
+            if (!hideForPov && bot.bubbleText && bot.state !== 'parked') {
                 projectToScreen(bot.mesh.position, 2.08, camera, _screenPt);
                 if (_screenPt.visible) {
                     const desiredClass = `bubble-3d ${bot.bubbleStyle === 'stage' ? 'bubble-stage' : 'bubble-bot'}`;

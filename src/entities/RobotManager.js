@@ -169,10 +169,12 @@ function createRobotInstance(cfg, scene) {
     cargoGroup.visible = false;
     upperPivot.add(cargoGroup);
 
+    // Subgrupo da cabeça (ocultável no modo Câmera POV 1ª Pessoa!)
+    const headGroup = new THREE.Group();
     const head = new THREE.Mesh(ROBOT_SHARED.headGeo, ROBOT_SHARED.headMat);
     head.position.y = 1.03;
     head.castShadow = true;
-    upperPivot.add(head);
+    headGroup.add(head);
 
     const visorCanvas = document.createElement('canvas');
     visorCanvas.width = 256;
@@ -184,11 +186,11 @@ function createRobotInstance(cfg, scene) {
 
     const visor = new THREE.Mesh(ROBOT_SHARED.visorGeo, new THREE.MeshBasicMaterial({ map: visorTex }));
     visor.position.set(0, 1.03, 0.218);
-    upperPivot.add(visor);
+    headGroup.add(visor);
 
     const ant = new THREE.Mesh(ROBOT_SHARED.antGeo, ROBOT_SHARED.antMat);
     ant.position.set(0, 1.33, 0);
-    upperPivot.add(ant);
+    headGroup.add(ant);
 
     const beaconMat = new THREE.MeshStandardMaterial({
         color: cfg.accent,
@@ -197,7 +199,8 @@ function createRobotInstance(cfg, scene) {
     });
     const beacon = new THREE.Mesh(ROBOT_SHARED.beaconGeo, beaconMat);
     beacon.position.set(0, 1.47, 0);
-    upperPivot.add(beacon);
+    headGroup.add(beacon);
+    upperPivot.add(headGroup);
 
     // Braço direito (regador + garra)
     const rightArm = new THREE.Group();
@@ -284,6 +287,7 @@ function createRobotInstance(cfg, scene) {
         homeBay: new THREE.Vector3(cfg.bay.x, 0.15, cfg.bay.z),
         mesh: root,
         upperPivot,
+        headGroup,
         cargoGroup,
         visorCtx,
         visorTex,
@@ -302,10 +306,11 @@ function createRobotInstance(cfg, scene) {
         mistGroup,
         mistDrops,
         collectBeam,
-        state: 'parked',
+        state: 'parked', // 'parked' | 'moving' | 'working' | 'to_drain' | 'clearing_drain' | 'to_ecoponto' | 'unloading' | 'returning'
         statusText: 'Estacionado no Posto USF',
         waypoints: [],
         targetStation: null,
+        targetDrain: null,
         stageQueue: [],
         stageIndex: -1,
         stageStarted: false,
@@ -321,9 +326,10 @@ function createRobotInstance(cfg, scene) {
 }
 
 export class RobotManager {
-    constructor(scene, stationVisuals, facilities, speechService, interactionManager, callbacks = {}) {
+    constructor(scene, stationVisuals, drainVisuals, facilities, speechService, interactionManager, callbacks = {}) {
         this.scene = scene;
         this.stationVisuals = stationVisuals;
+        this.drainVisuals = drainVisuals;
         this.facilities = facilities;
         this.speech = speechService;
         this.cb = callbacks;
@@ -418,6 +424,24 @@ export class RobotManager {
         return pts;
     }
 
+    _buildRouteToDrain(bot, dr) {
+        const pts = [];
+        const startPos = bot.mesh.position;
+        const lo = bot.laneOffset;
+        if (startPos.z < 4.0 && startPos.x < -14) {
+            pts.push(new THREE.Vector3(startPos.x, 0.15, 5.2 + lo * 0.4));
+        }
+        if (dr.facingDir === -1) {
+            pts.push(new THREE.Vector3(-12.5 + lo, 0.15, 5.2 + lo * 0.4));
+            pts.push(new THREE.Vector3(-12.5 + lo, 0.15, 12.2 + lo * 0.4));
+            pts.push(new THREE.Vector3(dr.x, 0.15, 12.15));
+        } else {
+            pts.push(new THREE.Vector3(startPos.x, 0.15, 5.6 + lo * 0.35));
+            pts.push(new THREE.Vector3(dr.x, 0.15, 5.95));
+        }
+        return pts;
+    }
+
     _buildRouteToEcoponto(bot) {
         const pts = [];
         const p = bot.mesh.position;
@@ -464,6 +488,7 @@ export class RobotManager {
             stages.push('educar');
         }
 
+        bot.targetDrain = null;
         bot.targetStation = st;
         bot.stageQueue = stages;
         bot.stageIndex = 0;
@@ -492,10 +517,46 @@ export class RobotManager {
         this.cb.onUIUpdate?.();
     }
 
+    dispatchToDrain(drainId, botOverride = null, focusActive = true) {
+        let dr = drainId ? store.getDrainById(drainId) : store.drains.find(d => d.isClogged);
+        if (!dr) {
+            // Se nenhum bueiro estiver entupido, entope o primeiro para demonstração imediata
+            dr = store.drains[0];
+            dr.isClogged = true;
+            store.stats.drainsTotal++;
+        } else if (!dr.isClogged) {
+            dr.isClogged = true;
+            store.stats.drainsTotal++;
+        }
+
+        const bot = botOverride || this.getAvailableRobot();
+        this.stopBotTools(bot);
+        bot.targetStation = null;
+        bot.targetDrain = dr;
+        bot.stageQueue.length = 0;
+        bot.stageIndex = -1;
+        bot.stageStarted = false;
+        bot.stageTime = 0;
+        bot.waitingSpeech = false;
+        bot.departureDelay = 0;
+        bot.state = 'to_drain';
+        bot.waypoints = this._buildRouteToDrain(bot, dr);
+        this.setRobotVisor(bot, 'scan_yellow');
+        bot.statusText = `Desobstruindo ${dr.label}`;
+        bot.bubbleText = `🌊 Emergência! Indo desobstruir bueiro!`;
+        bot.bubbleStyle = 'stage';
+
+        if (focusActive) {
+            store.activeRobotIndex = this.robots.indexOf(bot);
+        }
+        this.cb.onTaskBar?.(`${bot.name}: 🌊 Indo desobstruir ${dr.label}`);
+        this.cb.onChat?.(bot.name, `Rota de emergência para desobstruir o ${dr.label} e drenar o alagamento.`, 'bot');
+        this.cb.onUIUpdate?.();
+    }
+
     dispatchToStation(stationId) {
         const st = store.getStationById(stationId);
         if (!st) return;
-        // Remove da fila de mutirão se já estiver aguardando
         const qIdx = store.pendingMissionQueue.indexOf(st.id);
         if (qIdx !== -1) store.pendingMissionQueue.splice(qIdx, 1);
 
@@ -504,6 +565,11 @@ export class RobotManager {
     }
 
     dispatchSingleAction(actionType) {
+        if (actionType === 'bueiro') {
+            this.dispatchToDrain(null, null, true);
+            return;
+        }
+
         let st = null;
         if (actionType === 'veneno') {
             st = store.stations.find(s => s.hasDengue) || store.stations[0];
@@ -540,7 +606,6 @@ export class RobotManager {
         store.pendingMissionQueue.length = 0;
         const stations = store.stations;
 
-        // Despacha os 4 agentes para as 4 primeiras casas e enfileira as demais casas automaticamente!
         stations.forEach((st, i) => {
             if (i < this.robots.length) {
                 if (!st.hasTrash && i === 0) {
@@ -565,6 +630,13 @@ export class RobotManager {
     }
 
     _tryAssignNextQueuedMission(bot) {
+        // Prioriza bueiros entupidos se houver algum alagando a rua!
+        const clogged = store.drains.find(d => d.isClogged && !this.robots.some(r => r.targetDrain === d));
+        if (clogged) {
+            this.dispatchToDrain(clogged.id, bot, false);
+            return true;
+        }
+
         while (store.pendingMissionQueue.length > 0) {
             const nextId = store.pendingMissionQueue.shift();
             const nextSt = store.getStationById(nextId);
@@ -574,6 +646,69 @@ export class RobotManager {
             }
         }
         return false;
+    }
+
+    _startDrainClearing(bot) {
+        const dr = bot.targetDrain;
+        bot.state = 'clearing_drain';
+        bot.stageTime = 0;
+        bot.waitingSpeech = true;
+        this.stopBotTools(bot);
+        this.setRobotVisor(bot, 'scan_yellow');
+        bot.statusText = `Desobstruindo ${dr.label}`;
+        bot.bubbleText = '🌊 Removendo lixo da boca de lobo para escoar a chuva!';
+        bot.bubbleStyle = 'stage';
+        this.cb.onTaskBar?.(`${bot.name}: 🌊 Desobstruindo ${dr.label}`);
+
+        this.speech.enqueue(
+            `Desobstruindo o bueiro na Avenida Principal. Removendo sacolas e garrafas para acabar com o alagamento.`,
+            () => {
+                if (dr.isClogged) {
+                    dr.isClogged = false;
+                    store.stats.drainsCleared++;
+                }
+                bot.hasCargo = true;
+                bot.cargoGroup.visible = true;
+                this.setRobotVisor(bot, 'happy_green');
+                this.cb.onChat?.(bot.name, `${dr.label} desobstruído! Água escoando e resíduos recolhidos para o Ecoponto.`, 'bot');
+                this.cb.onUIUpdate?.();
+                bot.waitingSpeech = false;
+            }
+        );
+        this.cb.onUIUpdate?.();
+    }
+
+    _updateDrainClearing(bot, dt, now) {
+        const dr = bot.targetDrain;
+        const dv = dr ? this.drainVisuals[dr.id] : null;
+        bot.stageTime += dt;
+
+        if (dv) {
+            const desiredAngle = Math.atan2(
+                dv.worldPos.x - bot.mesh.position.x,
+                dv.worldPos.z - bot.mesh.position.z
+            );
+            bot.mesh.rotation.y = dampAngle(bot.mesh.rotation.y, desiredAngle, 8, dt);
+            bot.collectBeam.visible = true;
+            bot.collectBeam.position.set(dv.worldPos.x, 0.55, dv.worldPos.z);
+        }
+
+        bot.rightClaw.visible = true;
+        bot.leftClaw.visible = true;
+        bot.upperPivot.rotation.x = 0.35;
+        bot.rightArm.rotation.x = -1.1 + Math.sin(now * 9) * 0.25;
+        bot.leftArm.rotation.x = -1.1 - Math.sin(now * 9) * 0.25;
+
+        if (!bot.waitingSpeech && bot.stageTime >= ROBOT_SETTINGS.minStageDurationSec.desobstruir) {
+            this.stopBotTools(bot);
+            bot.targetDrain = null;
+            bot.state = 'to_ecoponto';
+            bot.waypoints = this._buildRouteToEcoponto(bot);
+            bot.statusText = 'Levando lixo do bueiro ao Ecoponto';
+            bot.bubbleText = '♻️ Bueiro limpo! Levando lixo ao Ecoponto.';
+            bot.bubbleStyle = 'stage';
+            this.cb.onUIUpdate?.();
+        }
     }
 
     _startCurrentStage(bot) {
@@ -906,9 +1041,11 @@ export class RobotManager {
             bot.mesh.position.copy(bot.homeBay);
             bot.mesh.rotation.y = 0;
             bot.upperPivot.position.y = 0.32;
+            bot.headGroup.visible = true;
             bot.state = 'parked';
             bot.waypoints.length = 0;
             bot.targetStation = null;
+            bot.targetDrain = null;
             bot.stageQueue.length = 0;
             bot.stageIndex = -1;
             bot.stageStarted = false;
@@ -929,7 +1066,10 @@ export class RobotManager {
         for (let idx = 0; idx < this.robots.length; idx++) {
             const bot = this.robots[idx];
             const isTransit =
-                bot.state === 'moving' || bot.state === 'to_ecoponto' || bot.state === 'returning';
+                bot.state === 'moving' ||
+                bot.state === 'to_drain' ||
+                bot.state === 'to_ecoponto' ||
+                bot.state === 'returning';
 
             if (isTransit && bot.departureDelay > 0) {
                 bot.departureDelay = Math.max(0, bot.departureDelay - dt);
@@ -980,6 +1120,8 @@ export class RobotManager {
                     if (bot.state === 'moving') {
                         bot.state = 'working';
                         this._startCurrentStage(bot);
+                    } else if (bot.state === 'to_drain') {
+                        this._startDrainClearing(bot);
                     } else if (bot.state === 'to_ecoponto') {
                         this._startEcopontoUnload(bot);
                     } else if (bot.state === 'returning') {
@@ -995,6 +1137,8 @@ export class RobotManager {
                 }
             } else if (bot.state === 'working') {
                 this._updateWorkAnimation(bot, dt, now);
+            } else if (bot.state === 'clearing_drain') {
+                this._updateDrainClearing(bot, dt, now);
             } else if (bot.state === 'unloading') {
                 this._updateEcopontoUnload(bot, dt, now);
             }

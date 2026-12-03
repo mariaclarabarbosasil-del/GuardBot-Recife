@@ -3,15 +3,17 @@ import * as THREE from 'three';
 const PICKABLE_LAYER = 1;
 
 /**
- * Gerencia seleção 3D direta (Raycasting otimizado com Layers) para casas e robôs.
+ * Gerencia seleção 3D direta (Raycasting otimizado com Layers) para casas, robôs, drones e bueiros.
  */
 export class InteractionManager {
-    constructor(camera, domElement, cameraController, { onSelectRobot, onSelectStation } = {}) {
+    constructor(camera, domElement, cameraController, { onSelectRobot, onSelectStation, onSelectDrain, onSelectDrone } = {}) {
         this.camera = camera;
         this.domElement = domElement;
         this.cameraController = cameraController;
         this.onSelectRobot = onSelectRobot;
         this.onSelectStation = onSelectStation;
+        this.onSelectDrain = onSelectDrain;
+        this.onSelectDrone = onSelectDrone;
 
         this.raycaster = new THREE.Raycaster();
         this.raycaster.layers.set(PICKABLE_LAYER);
@@ -61,10 +63,14 @@ export class InteractionManager {
             const payload = this._raycast(e);
             if (!payload) return;
 
-            if (payload.type === 'robot' && this.onSelectRobot) {
-                this.onSelectRobot(payload.robotIndex);
-            } else if (payload.type === 'station' && this.onSelectStation) {
-                this.onSelectStation(payload.stationId);
+            if (payload.type === 'robot') {
+                this.onSelectRobot?.(payload.robotIndex);
+            } else if (payload.type === 'station') {
+                this.onSelectStation?.(payload.stationId);
+            } else if (payload.type === 'drain') {
+                this.onSelectDrain?.(payload.drainId);
+            } else if (payload.type === 'drone') {
+                this.onSelectDrone?.(payload.droneIndex);
             }
         });
     }

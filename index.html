@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GuardBot Recife — Cidade Realista 3D, Posto USF &amp; Ecoponto</title>
+    <title>GuardBot Recife — Gêmeo Digital 3D, Drones LiDAR &amp; Visão IA</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -29,6 +29,32 @@
     <!-- Camada de Balões de Diálogo 3D Projetados na Tela -->
     <div id="bubbles-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
 
+    <!-- Overlay de Câmera POV 1ª Pessoa (Visão Computacional YOLO / Térmica) -->
+    <div id="pov-hud" class="hidden fixed inset-0 z-20 pointer-events-none">
+        <div class="pov-scanlines fixed inset-0"></div>
+        <div class="pov-reticle"></div>
+        <div id="pov-boxes-layer" class="fixed inset-0 overflow-hidden"></div>
+
+        <!-- Barra de Telemetria POV -->
+        <div class="fixed top-16 left-1/2 -translate-x-1/2 pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 glass-bar rounded-2xl px-3 py-1.5 text-white max-w-[94vw]">
+            <span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+            <span id="pov-unit-label" class="text-[11px] font-extrabold font-mono text-cyan-300">🤖 AGENTE POV</span>
+            <span id="pov-telemetry" class="text-[10px] font-mono text-slate-200 hidden sm:inline">HDG 000° | ALT 0.2m</span>
+            <div class="flex items-center gap-1 pl-2 border-l border-white/15">
+                <button id="pov-prev-btn" type="button"
+                    class="btn-pill text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20">◀</button>
+                <button id="pov-next-btn" type="button"
+                    class="btn-pill text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20">▶</button>
+                <button id="pov-filter-btn" type="button"
+                    class="btn-pill text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-cyan-500/30 border border-cyan-400/40 text-cyan-200">💠
+                    Cyber IA</button>
+                <button id="pov-exit-btn" type="button"
+                    class="btn-pill text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-rose-500/30 border border-rose-400/40 text-rose-200">✕
+                    Sair POV</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Aviso automático caso aberto via file:// (CORS de ES Modules) -->
     <div id="file-protocol-warning"
         class="hidden fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 text-white">
@@ -48,15 +74,15 @@
 
     <!-- Toast de Notificação Discreto -->
     <div id="toast-box"
-        class="fixed top-16 left-1/2 -translate-x-1/2 z-40 pointer-events-none opacity-0 transition-opacity duration-300">
+        class="fixed top-28 left-1/2 -translate-x-1/2 z-40 pointer-events-none opacity-0 transition-opacity duration-300">
         <div id="toast-text" class="glass-bar text-white text-xs font-semibold px-4 py-2 rounded-full"></div>
     </div>
 
     <!-- Barra Horizontal Superior Minimalista -->
     <header
-        class="fixed top-3 left-1/2 -translate-x-1/2 z-30 w-[96vw] max-w-6xl pointer-events-none flex justify-center">
+        class="fixed top-3 left-1/2 -translate-x-1/2 z-30 w-[98vw] max-w-7xl pointer-events-none flex justify-center">
         <div
-            class="glass-bar pointer-events-auto rounded-full px-3 py-1.5 flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar max-w-full text-white">
+            class="glass-bar pointer-events-auto rounded-full px-3 py-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full text-white">
             <!-- Identidade -->
             <div class="flex items-center gap-2 pr-2 border-r border-white/15 shrink-0">
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -65,7 +91,7 @@
             </div>
 
             <!-- Contadores Compactos -->
-            <div class="flex items-center gap-1.5 text-[11px] font-bold shrink-0">
+            <div class="flex items-center gap-1 text-[11px] font-bold shrink-0">
                 <span class="bg-rose-500/20 border border-rose-400/30 text-rose-200 px-2 py-0.5 rounded-full"
                     title="Focos de Dengue Neutralizados">
                     🦟 <span id="stat-dengue">0</span>/<span id="stat-dengue-total">4</span>
@@ -78,41 +104,57 @@
                     title="Entulhos Descartados no Ecoponto">
                     ♻️ <span id="stat-trash">0</span>/<span id="stat-trash-total">4</span>
                 </span>
+                <span class="bg-cyan-500/20 border border-cyan-400/30 text-cyan-200 px-2 py-0.5 rounded-full"
+                    title="Plásticos Recolhidos no Rio Capibaribe pelo Ecobarco">
+                    🚤 <span id="stat-river">0</span>
+                </span>
             </div>
 
             <!-- Controles de Câmera -->
             <div class="flex items-center gap-1 pl-2 border-l border-white/15 shrink-0">
                 <button id="cam-city" type="button"
-                    class="btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-sky-500 text-white">🌍
+                    class="btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-sky-500 text-white">🌍
                     Cidade</button>
                 <button id="cam-post" type="button"
-                    class="btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200">🏥
-                    Posto &amp; Ecoponto</button>
+                    class="btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200">🏥
+                    Posto</button>
+                <button id="cam-river" type="button"
+                    class="btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200">🌊
+                    Rio</button>
                 <button id="cam-follow" type="button"
-                    class="btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200">🤖
+                    class="btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200">🤖
                     Seguir</button>
+                <button id="cam-pov" type="button"
+                    class="btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-cyan-500/25 hover:bg-cyan-500/40 border border-cyan-400/40 text-cyan-200"
+                    title="Visão em 1ª Pessoa com Detecção IA (YOLO / Térmica)">👁️ POV IA</button>
             </div>
 
-            <!-- Clima, Voz & Reiniciar -->
+            <!-- Gêmeo Digital, Clima, Noite, Voz & Reiniciar -->
             <div class="flex items-center gap-1 pl-2 border-l border-white/15 shrink-0">
+                <button id="btn-live" type="button"
+                    class="btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/40 text-indigo-200"
+                    title="Sincronizar clima, hora e maré reais de Recife (Open-Meteo)">📡 Recife Ao Vivo</button>
+                <button id="btn-night" type="button"
+                    class="btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200"
+                    title="Alternar Dia / Noite em Recife">🌙 Noite</button>
                 <button id="btn-rain" type="button"
-                    class="btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200"
-                    title="Simular Chuva APAC com céu nublado e postes acesos">🌧️ Chuva</button>
+                    class="btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200"
+                    title="Simular Chuva APAC com céu nublado, postes acesos e alagamento de bueiros">🌧️ Chuva</button>
                 <button id="btn-voice" type="button"
-                    class="btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/40 text-emerald-200"
+                    class="btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/40 text-emerald-200"
                     title="Ativar/Desativar Voz">🔊 Voz</button>
                 <button id="btn-reset" type="button"
-                    class="btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/40 text-amber-200"
-                    title="Restaurar todos os focos, plantas, entulhos e robôs">🔄 Reiniciar</button>
+                    class="btn-pill text-[11px] font-semibold px-2 py-1 rounded-full bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/40 text-amber-200"
+                    title="Restaurar simulação">🔄</button>
             </div>
         </div>
     </header>
 
     <!-- Menus Suspensos sob Demanda -->
     <section id="menu-fleet" aria-label="Frota USF Recife"
-        class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-md glass-popover rounded-2xl p-3 text-white">
+        class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-lg glass-popover rounded-2xl p-3 text-white">
         <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-white/15">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-sky-300">🤖 Frota USF Recife (4 Agentes)</h3>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-sky-300">🤖 Frota Terrestre &amp; 🚁 Drones LiDAR</h3>
             <button type="button" data-close-menus aria-label="Fechar menu"
                 class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded-full bg-white/10">✕</button>
         </div>
@@ -133,7 +175,7 @@
     <section id="menu-chat" aria-label="Diálogo e Histórico de Ações"
         class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-md glass-popover rounded-2xl p-3 text-white">
         <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-white/15">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-amber-300">💬 Diálogo &amp; Histórico de Ações</h3>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-amber-300">💬 Diálogo &amp; Telemetria LiDAR</h3>
             <button type="button" data-close-menus aria-label="Fechar menu"
                 class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded-full bg-white/10">✕</button>
         </div>
@@ -142,44 +184,54 @@
 
     <!-- Barra Horizontal Inferior Minimalista (Dock) -->
     <footer
-        class="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 w-[96vw] max-w-5xl pointer-events-none flex flex-col items-center gap-1.5">
+        class="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 w-[96vw] max-w-6xl pointer-events-none flex flex-col items-center gap-1.5">
         <div id="active-task-bar"
-            class="glass-bar pointer-events-auto rounded-full px-3.5 py-1 text-[11px] font-semibold text-amber-200 flex items-center gap-2">
-            <span id="task-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
-            <span id="task-label">Posto USF &amp; Ecoponto prontos • Clique em uma casa 3D ou acione abaixo</span>
+            class="glass-bar pointer-events-auto rounded-full px-3.5 py-1 text-[11px] font-semibold text-amber-200 flex items-center gap-2 max-w-full">
+            <span id="task-dot" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+            <span id="task-label" class="truncate">Posto USF, Drones LiDAR &amp; Ecobarco prontos • Clique em uma casa, bueiro ou drone 3D</span>
         </div>
 
         <div
-            class="glass-bar pointer-events-auto rounded-full px-2.5 py-1.5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar max-w-full text-white">
+            class="glass-bar pointer-events-auto rounded-full px-2.5 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full text-white">
             <button type="button" data-dispatch-all
                 class="btn-pill shrink-0 text-[11px] sm:text-xs font-bold px-3 py-1.5 rounded-full bg-gradient-to-r from-rose-500 to-orange-500 hover:brightness-110 text-white shadow">
-                🚨 Mutirão Todos
+                🚨 Mutirão
             </button>
             <button type="button" data-dispatch-action="veneno"
-                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-rose-100">
-                🧪 Inseticida
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-2.5 py-1.5 rounded-full bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-rose-100">
+                🧪 Bti
             </button>
             <button type="button" data-dispatch-action="rega"
-                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/40 text-sky-100">
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-2.5 py-1.5 rounded-full bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/40 text-sky-100">
                 💧 Regar
             </button>
             <button type="button" data-dispatch-action="coleta"
-                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/40 text-emerald-100">
-                ♻️ Coleta → Ecoponto
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-2.5 py-1.5 rounded-full bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/40 text-emerald-100">
+                ♻️ Coleta
+            </button>
+            <button type="button" data-dispatch-action="bueiro"
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-2.5 py-1.5 rounded-full bg-blue-500/25 hover:bg-blue-500/40 border border-blue-400/40 text-blue-100"
+                title="Enviar agente para desobstruir bueiro alagado">
+                🌊 Bueiros
+            </button>
+            <button id="btn-drones" type="button" data-toggle-drones
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-2.5 py-1.5 rounded-full bg-cyan-500/25 hover:bg-cyan-500/40 border border-cyan-400/40 text-cyan-100"
+                title="Lançar ou recolher enxame de Drones LiDAR">
+                🚁 Drones LiDAR
             </button>
 
             <div class="w-px h-5 bg-white/15 shrink-0 mx-0.5"></div>
 
             <button id="tab-fleet" type="button" data-toggle-menu="fleet"
-                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-100">
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-100">
                 🤖 Frota
             </button>
             <button id="tab-houses" type="button" data-toggle-menu="houses"
-                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-100">
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-100">
                 🏘️ Casas
             </button>
             <button id="tab-chat" type="button" data-toggle-menu="chat"
-                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-100">
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-100">
                 💬 Chat
             </button>
         </div>

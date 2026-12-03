@@ -20,6 +20,16 @@ body {
     width: 100%;
     height: 100%;
     z-index: 1;
+    transition: filter 0.35s ease;
+}
+
+/* Filtros visuais da Câmera POV (Visão Computacional / Térmica) */
+#canvas-container.pov-cyber {
+    filter: contrast(1.12) saturate(1.18) brightness(0.98);
+}
+
+#canvas-container.pov-thermal {
+    filter: contrast(1.45) saturate(2.2) hue-rotate(195deg) brightness(1.06);
 }
 
 canvas {
@@ -89,6 +99,134 @@ canvas.cursor-pointer {
     background: rgba(254, 243, 199, 0.96);
     color: #78350f;
     border: 1.5px solid #f59e0b;
+}
+
+/* HUD Tático POV (Exterminador Sanitário / YOLO) */
+.pov-scanlines {
+    background: repeating-linear-gradient(
+        0deg,
+        rgba(34, 211, 238, 0.04) 0px,
+        rgba(34, 211, 238, 0.04) 1px,
+        transparent 1px,
+        transparent 4px
+    );
+    box-shadow: inset 0 0 90px rgba(2, 6, 23, 0.65);
+}
+
+.hud-thermal .pov-scanlines {
+    background: repeating-linear-gradient(
+        0deg,
+        rgba(249, 115, 22, 0.06) 0px,
+        rgba(249, 115, 22, 0.06) 1px,
+        transparent 1px,
+        transparent 4px
+    );
+    box-shadow: inset 0 0 100px rgba(67, 20, 7, 0.72);
+}
+
+.pov-reticle {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: 64px;
+    height: 64px;
+    transform: translate(-50%, -50%);
+    border: 1.5px solid rgba(56, 189, 248, 0.55);
+    border-radius: 9999px;
+    pointer-events: none;
+}
+
+.pov-reticle::before,
+.pov-reticle::after {
+    content: '';
+    position: absolute;
+    background: rgba(56, 189, 248, 0.75);
+}
+
+.pov-reticle::before {
+    left: 50%;
+    top: -10px;
+    bottom: -10px;
+    width: 1px;
+    transform: translateX(-50%);
+}
+
+.pov-reticle::after {
+    top: 50%;
+    left: -10px;
+    right: -10px;
+    height: 1px;
+    transform: translateY(-50%);
+}
+
+.yolo-box {
+    position: fixed;
+    left: 0;
+    top: 0;
+    border-width: 2px;
+    border-style: solid;
+    border-radius: 6px;
+    pointer-events: none;
+    will-change: transform, width, height;
+    box-shadow: 0 0 12px rgba(0, 0, 0, 0.35);
+}
+
+.yolo-tag {
+    position: absolute;
+    top: -20px;
+    left: -2px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    padding: 1px 6px;
+    border-radius: 4px 4px 4px 0;
+    white-space: nowrap;
+}
+
+.yolo-danger {
+    border-color: #f43f5e;
+    background: rgba(244, 63, 94, 0.10);
+}
+.yolo-danger .yolo-tag {
+    background: #f43f5e;
+    color: #fff;
+}
+
+.yolo-warn {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.10);
+}
+.yolo-warn .yolo-tag {
+    background: #f59e0b;
+    color: #0f172a;
+}
+
+.yolo-flood {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.12);
+}
+.yolo-flood .yolo-tag {
+    background: #0284c7;
+    color: #fff;
+}
+
+.yolo-info {
+    border-color: #22d3ee;
+    background: rgba(34, 211, 238, 0.08);
+}
+.yolo-info .yolo-tag {
+    background: #22d3ee;
+    color: #0f172a;
+}
+
+.yolo-safe {
+    border-color: #10b981;
+    background: rgba(16, 185, 129, 0.08);
+}
+.yolo-safe .yolo-tag {
+    background: #10b981;
+    color: #022c22;
 }
 
 .no-scrollbar::-webkit-scrollbar {

@@ -1,8 +1,41 @@
 import * as THREE from 'three';
-import { USF_BAYS, ECOPONTO_CENTER } from '../config/constants.js';
+import { USF_BAYS, ECOPONTO_CENTER, HELIPAD_POS } from '../config/constants.js';
 import { SharedAssets } from './SharedAssets.js';
 import { makeSignTexture } from '../utils/textures.js';
 import { freezeStaticSubtree } from '../utils/dispose.js';
+
+function makeHelipadTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 256, 256);
+
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(128, 128, 102, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([14, 10]);
+    ctx.beginPath();
+    ctx.arc(128, 128, 84, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 116px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('H', 128, 134);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+}
 
 export function buildFacilities(scene) {
     const staticFacilities = new THREE.Group();
@@ -55,7 +88,7 @@ export function buildFacilities(scene) {
         bgColor: '#0f172a',
         borderColor: '#38bdf8',
         title: 'POSTO ACS RECIFE • USF',
-        subtitle: 'BASE DOS ROBÔS AGENTES SANITÁRIOS',
+        subtitle: 'BASE DOS ROBÔS & DRONES LIDAR',
         subtitleColor: '#34d399'
     });
     const signMesh = new THREE.Mesh(
@@ -71,6 +104,34 @@ export function buildFacilities(scene) {
     );
     door.position.set(0.6, 1.15, 2.62);
     usf.add(door);
+
+    // Heliponto de Drones no teto do Posto USF
+    const helipadBase = new THREE.Mesh(
+        new THREE.BoxGeometry(5.2, 0.14, 3.8),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.35 })
+    );
+    helipadBase.position.set(0, 3.96, 0);
+    usf.add(helipadBase);
+
+    const helipadMark = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.2, 3.2),
+        new THREE.MeshBasicMaterial({ map: makeHelipadTexture() })
+    );
+    helipadMark.rotation.x = -Math.PI / 2;
+    helipadMark.position.set(0, 4.04, 0);
+    usf.add(helipadMark);
+
+    const helipadLedMat = new THREE.MeshStandardMaterial({
+        color: 0x22d3ee,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 1.5
+    });
+    const ledGeo = new THREE.SphereGeometry(0.09, 8, 8);
+    for (const [lx, lz] of [[-2.4, -1.7], [2.4, -1.7], [-2.4, 1.7], [2.4, 1.7]]) {
+        const led = new THREE.Mesh(ledGeo, helipadLedMat);
+        led.position.set(lx, 4.08, lz);
+        usf.add(led);
+    }
 
     const bayPadGeo = new THREE.PlaneGeometry(1.75, 1.75);
     const bayPadMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 });
@@ -184,6 +245,10 @@ export function buildFacilities(scene) {
     let depositCount = 0;
 
     return {
+        helipadPos: HELIPAD_POS,
+        updateHelipad(now) {
+            helipadLedMat.emissiveIntensity = 1.0 + Math.sin(now * 4.5) * 0.8;
+        },
         addDepositedTire() {
             const idx = depositCount++;
             const tire = new THREE.Mesh(SharedAssets.geometries.tire, SharedAssets.materials.tireRubber);

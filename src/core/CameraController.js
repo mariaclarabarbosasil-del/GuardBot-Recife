@@ -9,6 +9,7 @@ const _midPoint = new THREE.Vector3();
 const _desiredCam = new THREE.Vector3();
 const _desiredTarget = new THREE.Vector3();
 const _camOffset = new THREE.Vector3();
+const _povForward = new THREE.Vector3();
 
 export class CameraController {
     constructor(camera, domElement, { onModeChanged } = {}) {
@@ -43,13 +44,13 @@ export class CameraController {
             this.desiredPhi = preset.phi;
             this.desiredRadius = preset.radius;
         }
-        if (this.onModeChanged) this.onModeChanged(mode);
+        this.onModeChanged?.(mode);
     }
 
     _breakFollowModeIfActive() {
         if (store.cameraMode === 'follow') {
             store.cameraMode = 'city';
-            if (this.onModeChanged) this.onModeChanged('city');
+            this.onModeChanged?.('city');
         }
     }
 
@@ -58,6 +59,7 @@ export class CameraController {
         el.addEventListener('contextmenu', e => e.preventDefault());
 
         el.addEventListener('pointerdown', e => {
+            if (store.cameraMode === 'pov') return;
             this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
             if (this.activePointers.size === 1) {
                 this.pointerMovedDist = 0;
@@ -69,7 +71,7 @@ export class CameraController {
         });
 
         window.addEventListener('pointermove', e => {
-            if (!this.activePointers.has(e.pointerId)) return;
+            if (store.cameraMode === 'pov' || !this.activePointers.has(e.pointerId)) return;
             const prev = this.activePointers.get(e.pointerId);
             const dx = e.clientX - prev.x;
             const dy = e.clientY - prev.y;
@@ -118,6 +120,7 @@ export class CameraController {
         window.addEventListener('pointercancel', endPointer);
 
         el.addEventListener('wheel', e => {
+            if (store.cameraMode === 'pov') return;
             e.preventDefault();
             this._breakFollowModeIfActive();
             this.desiredRadius = THREE.MathUtils.clamp(
@@ -142,8 +145,82 @@ export class CameraController {
         this.camera.lookAt(this.target);
     }
 
-    update(robots, stationVisuals, occludableTrees) {
-        if (store.cameraMode === 'follow' && robots.length > 0) {
+    update(robots, drones, stationVisuals, drainVisuals, occludableTrees) {
+        // Garante que a cabeça de todos os robôs esteja visível fora do modo POV
+        for (let i = 0; i < robots.length; i++) {
+            const hideHead =
+                store.cameraMode === 'pov' &&
+                store.povTargetType === 'robot' &&
+                i === store.activeRobotIndex;
+            if (robots[i].headGroup) {
+                robots[i].headGroup.visible = !hideHead;
+            }
+        }
+
+        if (store.cameraMode === 'pov') {
+            if (store.povTargetType === 'drone' && drones && drones.length > 0) {
+                const activeDrone = drones[store.activeDroneIndex] || drones[0];
+                const yaw = activeDrone.mesh.rotation.y;
+                _povForward.set(Math.sin(yaw), -0.68, Math.cos(yaw)).normalize();
+
+                _desiredCam.set(
+                    activeDrone.mesh.position.x,
+                    activeDrone.mesh.position.y - 0.32,
+                    activeDrone.mesh.position.z
+                );
+                _desiredTarget.copy(_desiredCam).addScaledVector(_povForward, 12);
+
+                this.camera.position.lerp(_desiredCam, 0.25);
+                this.target.lerp(_desiredTarget, 0.22);
+                this.camera.lookAt(this.target);
+            } else if (robots.length > 0) {
+                const activeBot = robots[store.activeRobotIndex] || robots[0];
+                const yaw = activeBot.mesh.rotation.y;
+                const sinY = Math.sin(yaw);
+                const cosY = Math.cos(yaw);
+
+                const headBobY = activeBot.upperPivot.position.y - 0.32;
+                _desiredCam.set(
+                    activeBot.mesh.position.x + sinY * 0.26,
+                    activeBot.mesh.position.y + 1.36 + headBobY,
+                    activeBot.mesh.position.z + cosY * 0.26
+                );
+
+                // Se estiver trabalhando, olha suavemente para o alvo; senão olha à frente
+                const st = activeBot.targetStation;
+                const vis = st ? stationVisuals[st.id] : null;
+                const activeStageKey =
+                    activeBot.stageQueue && activeBot.stageIndex >= 0 && activeBot.stageStarted
+                        ? activeBot.stageQueue[activeBot.stageIndex]
+                        : '';
+
+                if (activeBot.state === 'clearing_drain' && activeBot.targetDrain && drainVisuals?.[activeBot.targetDrain.id]) {
+                    _desiredTarget.copy(drainVisuals[activeBot.targetDrain.id].worldPos);
+                    _desiredTarget.y = 0.25;
+                } else if (activeBot.state === 'working' && vis && activeStageKey) {
+                    if (activeStageKey === 'coleta') {
+                        _desiredTarget.copy(vis.trashWorldPos);
+                        _desiredTarget.y = 0.45;
+                    } else if (activeStageKey === 'veneno' || activeStageKey === 'rega') {
+                        _desiredTarget.copy(vis.potWorldPos);
+                        _desiredTarget.y = 0.55;
+                    } else {
+                        _desiredTarget.copy(vis.residentWorldPos);
+                        _desiredTarget.y = 1.35;
+                    }
+                } else {
+                    _desiredTarget.set(
+                        _desiredCam.x + sinY * 9.0,
+                        _desiredCam.y - 0.65,
+                        _desiredCam.z + cosY * 9.0
+                    );
+                }
+
+                this.camera.position.lerp(_desiredCam, 0.35);
+                this.target.lerp(_desiredTarget, 0.22);
+                this.camera.lookAt(this.target);
+            }
+        } else if (store.cameraMode === 'follow' && robots.length > 0) {
             const activeBot = robots[store.activeRobotIndex] || robots[0];
             const st = activeBot.targetStation;
             const vis = st ? stationVisuals[st.id] : null;
@@ -158,6 +235,13 @@ export class CameraController {
                 this.target.lerp(_midPoint, 0.1);
                 _desiredCam.copy(activeBot.mesh.position).add(_camOffset.set(3.4, 2.5, 4.2));
                 this.camera.position.lerp(_desiredCam, 0.08);
+                this.camera.lookAt(this.target);
+            } else if (activeBot.state === 'clearing_drain' && activeBot.targetDrain && drainVisuals?.[activeBot.targetDrain.id]) {
+                _midPoint.copy(activeBot.mesh.position).lerp(drainVisuals[activeBot.targetDrain.id].worldPos, 0.45);
+                _midPoint.y = 0.45;
+                this.target.lerp(_midPoint, 0.12);
+                _desiredCam.copy(activeBot.mesh.position).add(_camOffset.set(2.2, 2.2, 3.0 * activeBot.targetDrain.facingDir));
+                this.camera.position.lerp(_desiredCam, 0.09);
                 this.camera.lookAt(this.target);
             } else if (activeBot.state === 'working' && st && vis && activeStageKey) {
                 _midPoint.copy(activeBot.mesh.position);

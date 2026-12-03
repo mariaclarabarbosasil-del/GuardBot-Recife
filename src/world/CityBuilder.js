@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { INTERACTIVE_DRAINS } from '../config/constants.js';
 import { SharedAssets } from './SharedAssets.js';
 import { makeAsphaltTexture, makeSidewalkTexture, makeBuildingTexture } from '../utils/textures.js';
 import { freezeStaticSubtree } from '../utils/dispose.js';
@@ -28,6 +29,75 @@ function createStormDrain(x, z, facingDir = 1) {
 
     drain.position.set(x, 0.0, z);
     return drain;
+}
+
+function createInteractiveDrain(cfg, scene, interactionManager) {
+    const group = createStormDrain(cfg.x, cfg.z, cfg.facingDir);
+    const { geometries: G, materials: M } = SharedAssets;
+
+    // Lixo que entope a grade durante chuvas fortes
+    const clogGroup = new THREE.Group();
+    const bag = new THREE.Mesh(G.trashBag, M.trashBag);
+    bag.scale.set(0.75, 0.45, 0.7);
+    bag.position.set(-0.22, 0.14, 0.05);
+    clogGroup.add(bag);
+
+    const bottleMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, transparent: true, opacity: 0.85 });
+    const bottle = new THREE.Mesh(G.bottleBody, bottleMat);
+    bottle.rotation.z = Math.PI / 2.2;
+    bottle.position.set(0.24, 0.1, -0.05);
+    clogGroup.add(bottle);
+
+    const leaves = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.18, 0),
+        new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.9 })
+    );
+    leaves.scale.set(1.5, 0.35, 1.1);
+    leaves.position.set(0.02, 0.1, 0.08);
+    clogGroup.add(leaves);
+    clogGroup.visible = false;
+    group.add(clogGroup);
+
+    // Poça de alagamento expansível no asfalto
+    const floodPuddleMat = new THREE.MeshStandardMaterial({
+        color: 0x0284c7,
+        roughness: 0.08,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false
+    });
+    const floodPuddle = new THREE.Mesh(new THREE.CircleGeometry(1.65, 24), floodPuddleMat);
+    floodPuddle.rotation.x = -Math.PI / 2;
+    floodPuddle.position.set(0, 0.032, 0.65 * cfg.facingDir);
+    floodPuddle.visible = false;
+    group.add(floodPuddle);
+
+    // Anel de alerta pulsante ao redor do bueiro entupido
+    const alertRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.62, 0.78, 22),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
+    );
+    alertRing.rotation.x = -Math.PI / 2;
+    alertRing.position.set(0, 0.09, 0.1 * cfg.facingDir);
+    alertRing.visible = false;
+    group.add(alertRing);
+
+    scene.add(group);
+    group.updateMatrixWorld(true);
+
+    if (interactionManager) {
+        interactionManager.registerPickable(group, { type: 'drain', drainId: cfg.id });
+    }
+
+    return {
+        group,
+        clogGroup,
+        floodPuddle,
+        floodPuddleMat,
+        alertRing,
+        worldPos: new THREE.Vector3(cfg.x, 0.15, cfg.z)
+    };
 }
 
 function createStreetLamp(x, z, armDirZ, addPointLight, streetLightRefs) {
@@ -184,10 +254,12 @@ function buildCapibaribeBridge(roadMaterials, streetLightRefs) {
     return bridge;
 }
 
-export function buildCityInfrastructure(scene, maxAnisotropy = 4) {
+export function buildCityInfrastructure(scene, maxAnisotropy = 4, interactionManager = null) {
     const cityGroup = new THREE.Group();
     const roadMaterials = [];
     const streetLightRefs = [];
+    const buildingMats = [];
+    const drainVisuals = {};
 
     const ground = new THREE.Mesh(
         new THREE.PlaneGeometry(160, 135),
@@ -267,14 +339,19 @@ export function buildCityInfrastructure(scene, maxAnisotropy = 4) {
     median2.receiveShadow = true;
     cityGroup.add(median2);
 
-    // Bueiros pluviais
+    // Bueiros pluviais decorativos estáticos + 4 interativos alagáveis
+    const interactiveKeys = new Set(INTERACTIVE_DRAINS.map(d => `${d.x}:${d.z}`));
     for (const dx of [-28, -16, -2, 10, 22]) {
-        cityGroup.add(createStormDrain(dx, 5.02, 1));
-        cityGroup.add(createStormDrain(dx + 3, 12.98, -1));
+        if (!interactiveKeys.has(`${dx}:5.02`)) cityGroup.add(createStormDrain(dx, 5.02, 1));
+        if (!interactiveKeys.has(`${dx + 3}:12.98`)) cityGroup.add(createStormDrain(dx + 3, 12.98, -1));
         cityGroup.add(createStormDrain(dx, -16.28, -1));
     }
 
-    // Faixas de pedestres compartilhando geometria e material
+    for (const drCfg of INTERACTIVE_DRAINS) {
+        drainVisuals[drCfg.id] = createInteractiveDrain(drCfg, scene, interactionManager);
+    }
+
+    // Faixas de pedestres
     for (const cx of [-12.5, -1.0, 11.2]) {
         for (let i = -3; i <= 3; i++) {
             const s = new THREE.Mesh(SharedAssets.geometries.crosswalkStripe, SharedAssets.materials.crosswalkStripe);
@@ -284,19 +361,19 @@ export function buildCityInfrastructure(scene, maxAnisotropy = 4) {
         }
     }
 
-    // Rio Capibaribe
+    // Rio Capibaribe (dinâmico para subir/descer com a maré!)
     const riverMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(160, 28, 24, 8),
-        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.18, metalness: 0.35 })
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.16, metalness: 0.38 })
     );
     riverMesh.rotation.x = -Math.PI / 2;
     riverMesh.position.set(0, -0.01, -43);
-    cityGroup.add(riverMesh);
+    scene.add(riverMesh);
 
     // Ponte estilizada sobre o Rio Capibaribe
     cityGroup.add(buildCapibaribeBridge(roadMaterials, streetLightRefs));
 
-    // Skyline de Edifícios de Recife
+    // Skyline de Edifícios de Recife (com janelas emissivas à noite!)
     const buildingConfigs = [
         { x: -28, h: 16, w: 6.5, d: 5.5, color: '#e2e8f0' },
         { x: -19, h: 21, w: 6.8, d: 5.8, color: '#f1f5f9' },
@@ -309,10 +386,17 @@ export function buildCityInfrastructure(scene, maxAnisotropy = 4) {
     const bldgTankMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 });
 
     for (const cfg of buildingConfigs) {
-        const bldg = new THREE.Mesh(
-            new THREE.BoxGeometry(cfg.w, cfg.h, cfg.d),
-            new THREE.MeshStandardMaterial({ map: makeBuildingTexture(cfg.color), roughness: 0.45 })
-        );
+        const bTex = makeBuildingTexture(cfg.color);
+        const bMat = new THREE.MeshStandardMaterial({
+            map: bTex,
+            emissive: 0x38bdf8,
+            emissiveMap: bTex,
+            emissiveIntensity: 0,
+            roughness: 0.45
+        });
+        buildingMats.push(bMat);
+
+        const bldg = new THREE.Mesh(new THREE.BoxGeometry(cfg.w, cfg.h, cfg.d), bMat);
         bldg.position.set(cfg.x, cfg.h / 2 + 0.1, -27.2);
         bldg.castShadow = true;
         bldg.receiveShadow = true;
@@ -335,5 +419,5 @@ export function buildCityInfrastructure(scene, maxAnisotropy = 4) {
     scene.add(cityGroup);
     freezeStaticSubtree(cityGroup);
 
-    return { roadMaterials, streetLightRefs };
+    return { roadMaterials, streetLightRefs, riverMesh, buildingMats, drainVisuals };
 }
