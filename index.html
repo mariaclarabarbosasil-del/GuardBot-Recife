@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GuardBot Recife — Cidade Realista 3D, Posto USF &amp; Ecoponto</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="./styles/main.css" />
+
+    <!-- Import Map oficial do Three.js r186 (ES Modules nativos sem bundler) -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+
+<body>
+    <!-- Container do Mundo 3D -->
+    <div id="canvas-container"></div>
+
+    <!-- Camada de Balões de Diálogo 3D Projetados na Tela -->
+    <div id="bubbles-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+    <!-- Aviso automático caso aberto via file:// (CORS de ES Modules) -->
+    <div id="file-protocol-warning"
+        class="hidden fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 text-white">
+        <div class="glass-popover max-w-md rounded-2xl p-6 space-y-3 text-center">
+            <div class="text-3xl">🚀</div>
+            <h2 class="text-base font-extrabold text-sky-300">Abra via Servidor HTTP Local</h2>
+            <p class="text-xs text-slate-300 leading-relaxed">
+                O projeto utiliza <strong>ES Modules modernos</strong> e <strong>Three.js r186</strong>. Navegadores
+                bloqueiam módulos ES quando abertos diretamente via <code>file://</code>.
+            </p>
+            <div class="bg-slate-900/90 border border-white/10 rounded-xl p-3 text-left text-xs text-emerald-300 font-mono">
+                Dê dois cliques em <strong>iniciar.bat</strong> na pasta do projeto<br />
+                ou use a extensão <strong>Live Server</strong> do VS Code.
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast de Notificação Discreto -->
+    <div id="toast-box"
+        class="fixed top-16 left-1/2 -translate-x-1/2 z-40 pointer-events-none opacity-0 transition-opacity duration-300">
+        <div id="toast-text" class="glass-bar text-white text-xs font-semibold px-4 py-2 rounded-full"></div>
+    </div>
+
+    <!-- Barra Horizontal Superior Minimalista -->
+    <header
+        class="fixed top-3 left-1/2 -translate-x-1/2 z-30 w-[96vw] max-w-6xl pointer-events-none flex justify-center">
+        <div
+            class="glass-bar pointer-events-auto rounded-full px-3 py-1.5 flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar max-w-full text-white">
+            <!-- Identidade -->
+            <div class="flex items-center gap-2 pr-2 border-r border-white/15 shrink-0">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span class="text-xs sm:text-sm font-extrabold tracking-tight">GuardBot <span
+                        class="text-sky-400">Recife</span></span>
+            </div>
+
+            <!-- Contadores Compactos -->
+            <div class="flex items-center gap-1.5 text-[11px] font-bold shrink-0">
+                <span class="bg-rose-500/20 border border-rose-400/30 text-rose-200 px-2 py-0.5 rounded-full"
+                    title="Focos de Dengue Neutralizados">
+                    🦟 <span id="stat-dengue">0</span>/<span id="stat-dengue-total">4</span>
+                </span>
+                <span class="bg-sky-500/20 border border-sky-400/30 text-sky-200 px-2 py-0.5 rounded-full"
+                    title="Plantas Regadas">
+                    💧 <span id="stat-water">0</span>/<span id="stat-water-total">6</span>
+                </span>
+                <span class="bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 px-2 py-0.5 rounded-full"
+                    title="Entulhos Descartados no Ecoponto">
+                    ♻️ <span id="stat-trash">0</span>/<span id="stat-trash-total">4</span>
+                </span>
+            </div>
+
+            <!-- Controles de Câmera -->
+            <div class="flex items-center gap-1 pl-2 border-l border-white/15 shrink-0">
+                <button id="cam-city" type="button"
+                    class="btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-sky-500 text-white">🌍
+                    Cidade</button>
+                <button id="cam-post" type="button"
+                    class="btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200">🏥
+                    Posto &amp; Ecoponto</button>
+                <button id="cam-follow" type="button"
+                    class="btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200">🤖
+                    Seguir</button>
+            </div>
+
+            <!-- Clima, Voz & Reiniciar -->
+            <div class="flex items-center gap-1 pl-2 border-l border-white/15 shrink-0">
+                <button id="btn-rain" type="button"
+                    class="btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200"
+                    title="Simular Chuva APAC com céu nublado e postes acesos">🌧️ Chuva</button>
+                <button id="btn-voice" type="button"
+                    class="btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/40 text-emerald-200"
+                    title="Ativar/Desativar Voz">🔊 Voz</button>
+                <button id="btn-reset" type="button"
+                    class="btn-pill text-[11px] font-semibold px-2.5 py-1 rounded-full bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/40 text-amber-200"
+                    title="Restaurar todos os focos, plantas, entulhos e robôs">🔄 Reiniciar</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Menus Suspensos sob Demanda -->
+    <section id="menu-fleet" aria-label="Frota USF Recife"
+        class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-md glass-popover rounded-2xl p-3 text-white">
+        <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-white/15">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-sky-300">🤖 Frota USF Recife (4 Agentes)</h3>
+            <button type="button" data-close-menus aria-label="Fechar menu"
+                class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded-full bg-white/10">✕</button>
+        </div>
+        <div id="fleet-list" class="grid grid-cols-2 gap-2"></div>
+    </section>
+
+    <section id="menu-houses" aria-label="Casas e Moradores"
+        class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[94vw] max-w-xl glass-popover rounded-2xl p-3 text-white">
+        <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-white/15">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-300">🏘️ Casas &amp; Moradores (Clique
+                para Acionar Agente)</h3>
+            <button type="button" data-close-menus aria-label="Fechar menu"
+                class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded-full bg-white/10">✕</button>
+        </div>
+        <div id="houses-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1"></div>
+    </section>
+
+    <section id="menu-chat" aria-label="Diálogo e Histórico de Ações"
+        class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-md glass-popover rounded-2xl p-3 text-white">
+        <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-white/15">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-amber-300">💬 Diálogo &amp; Histórico de Ações</h3>
+            <button type="button" data-close-menus aria-label="Fechar menu"
+                class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded-full bg-white/10">✕</button>
+        </div>
+        <div id="chat-log" class="space-y-1.5 max-h-52 overflow-y-auto text-xs pr-1"></div>
+    </section>
+
+    <!-- Barra Horizontal Inferior Minimalista (Dock) -->
+    <footer
+        class="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 w-[96vw] max-w-5xl pointer-events-none flex flex-col items-center gap-1.5">
+        <div id="active-task-bar"
+            class="glass-bar pointer-events-auto rounded-full px-3.5 py-1 text-[11px] font-semibold text-amber-200 flex items-center gap-2">
+            <span id="task-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="task-label">Posto USF &amp; Ecoponto prontos • Clique em uma casa 3D ou acione abaixo</span>
+        </div>
+
+        <div
+            class="glass-bar pointer-events-auto rounded-full px-2.5 py-1.5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar max-w-full text-white">
+            <button type="button" data-dispatch-all
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-bold px-3 py-1.5 rounded-full bg-gradient-to-r from-rose-500 to-orange-500 hover:brightness-110 text-white shadow">
+                🚨 Mutirão Todos
+            </button>
+            <button type="button" data-dispatch-action="veneno"
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-rose-100">
+                🧪 Inseticida
+            </button>
+            <button type="button" data-dispatch-action="rega"
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/40 text-sky-100">
+                💧 Regar
+            </button>
+            <button type="button" data-dispatch-action="coleta"
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/40 text-emerald-100">
+                ♻️ Coleta → Ecoponto
+            </button>
+
+            <div class="w-px h-5 bg-white/15 shrink-0 mx-0.5"></div>
+
+            <button id="tab-fleet" type="button" data-toggle-menu="fleet"
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-100">
+                🤖 Frota
+            </button>
+            <button id="tab-houses" type="button" data-toggle-menu="houses"
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-100">
+                🏘️ Casas
+            </button>
+            <button id="tab-chat" type="button" data-toggle-menu="chat"
+                class="btn-pill shrink-0 text-[11px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-100">
+                💬 Chat
+            </button>
+        </div>
+    </footer>
+
+    <script>
+        if (window.location.protocol === 'file:') {
+            document.getElementById('file-protocol-warning')?.classList.remove('hidden');
+        }
+    </script>
+    <script type="module" src="./src/main.js"></script>
+</body>
+
+</html>
