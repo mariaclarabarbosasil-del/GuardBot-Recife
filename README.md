@@ -1,4 +1,5 @@
 # GuardBot Recife 3D — Gêmeo Digital, Drones LiDAR & Visão IA
+Equipe Idealizadora: Ana Vitória Siqueira, Adrianny Mendes, Fernanda Alves, Isabella Sousa, Keyla Santos e Maria Clara Barbosa.
 
 Simulação 3D interativa da cidade do Recife em **Three.js r186** com **Posto ACS/USF + Heliponto**, **Drones LiDAR autônomos**, **Ecobarco solar no Rio Capibaribe com capivaras 3D**, **Gêmeo Digital climático ao vivo (Open-Meteo + maré + bueiros alagáveis)** e **Câmera POV em 1ª pessoa com Visão Computacional (YOLO / Térmica)**.
 
